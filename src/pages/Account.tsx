@@ -64,7 +64,7 @@ function DataField({ label, value }: { label: string; value: string }) {
   )
 }
 
-function AccountData({ account }: { account: AccountData }) {
+function AccountDetails({ account }: { account: AccountData }) {
   return (
     <Box
       component="dl"
@@ -211,7 +211,7 @@ export default function Account() {
           <>
             <Box component="section" sx={{ mb: 8 }}>
               <SectionTitle>Kontodaten</SectionTitle>
-              <AccountData account={account} />
+              <AccountDetails account={account} />
             </Box>
 
             <Box component="section">
