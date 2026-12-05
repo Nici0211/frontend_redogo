@@ -182,7 +182,10 @@ function Section({ title, entries, emptyText, type, addingKey, onAdd }: SectionP
 export default function Menu() {
   const { id } = useParams<{ id: string }>()
   const { menu, loading, error, retry } = useMenu(id)
-  const { cart, addingKey, updatingId, notice, clearNotice, add, remove, changeQuantity } = useCart()
+  const {
+    cart, addingKey, updatingId, notice, clearNotice, add, remove, changeQuantity,
+    couponBusy, couponError, clearCouponError, applyCoupon, removeCoupon,
+  } = useCart()
   const [cartOpen, setCartOpen] = useState(false)
 
   const handleAdd: AddHandler = (type, entry, quantity) => add(type, entry.id, entry.name, quantity)
@@ -298,6 +301,11 @@ export default function Menu() {
         updatingId={updatingId}
         onRemove={(item) => { void remove(item) }}
         onChangeQuantity={(item, quantity) => { void changeQuantity(item, quantity) }}
+        couponBusy={couponBusy}
+        couponError={couponError}
+        onApplyCoupon={applyCoupon}
+        onRemoveCoupon={() => { void removeCoupon() }}
+        onClearCouponError={clearCouponError}
       />
 
       <Snackbar

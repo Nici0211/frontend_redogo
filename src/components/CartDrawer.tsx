@@ -1,6 +1,8 @@
-import { Box, Button, Drawer, IconButton, Typography } from '@mui/material'
+import { useState } from 'react'
+import type { SyntheticEvent } from 'react'
+import { Box, Button, Drawer, IconButton, TextField, Typography } from '@mui/material'
 import { formatPrice } from '../services/menuService'
-import { MAX_QUANTITY } from '../services/cartService'
+import { MAX_COUPON_LENGTH, MAX_QUANTITY } from '../services/cartService'
 import type { Cart, CartItem } from '../services/cartService'
 
 const C = {
@@ -11,6 +13,8 @@ const C = {
   red: '#e8000d',
   ink: '#f4f4f5',
   muted: '#a1a1aa',
+  error: '#f87171',
+  success: '#4ade80',
 }
 const FONT_DISPLAY = "'Barlow Condensed', sans-serif"
 const FONT_BODY = "'Nunito', sans-serif"
@@ -22,12 +26,30 @@ interface CartDrawerProps {
   updatingId: number | null // Position, die gerade geändert/entfernt wird
   onRemove: (item: CartItem) => void
   onChangeQuantity: (item: CartItem, quantity: number) => void
+  couponBusy: boolean // Gutschein wird gerade eingelöst oder entfernt
+  couponError: string | null // Fehlermeldung zum zuletzt eingegebenen Code
+  onApplyCoupon: (code: string) => Promise<boolean>
+  onRemoveCoupon: () => void
+  onClearCouponError: () => void
 }
 
-/** US7: Warenkorb ansehen, Menge ändern und Artikel entfernen. */
-export default function CartDrawer({ open, onClose, cart, updatingId, onRemove, onChangeQuantity }: CartDrawerProps) {
+/** US7: Warenkorb ansehen, Menge ändern und Artikel entfernen. US3: Gutscheincode eingeben. */
+export default function CartDrawer({
+  open, onClose, cart, updatingId, onRemove, onChangeQuantity,
+  couponBusy, couponError, onApplyCoupon, onRemoveCoupon, onClearCouponError,
+}: CartDrawerProps) {
   const items = cart?.items ?? []
   const busy = updatingId !== null
+  const [couponInput, setCouponInput] = useState('')
+  const couponCode = cart?.couponCode ?? null
+  const discount = cart?.discountAmount ?? 0
+
+  async function handleApplyCoupon(e: SyntheticEvent) {
+    e.preventDefault()
+    const code = couponInput.trim()
+    if (!code || couponBusy) return
+    if (await onApplyCoupon(code)) setCouponInput('')
+  }
 
   const stepperSx = {
     color: C.ink, bgcolor: C.surface2, borderRadius: '8px', width: 32, height: 32,
@@ -117,11 +139,106 @@ export default function CartDrawer({ open, onClose, cart, updatingId, onRemove, 
             })}
           </Box>
 
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', pt: 3, mt: 3, borderTop: `1px solid ${C.border}` }}>
-            <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.muted }}>Gesamtpreis</Typography>
-            <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: '1.8rem', color: C.red }}>
-              {formatPrice(cart?.totalPrice ?? 0)}
-            </Typography>
+          {/* US3: Gutscheincode */}
+          <Box sx={{ pt: 3, mt: 3, borderTop: `1px solid ${C.border}` }}>
+            {couponCode ? (
+              <Box
+                sx={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2,
+                  bgcolor: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', px: 2, py: 1.5,
+                }}
+              >
+                <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.success, wordBreak: 'break-all' }}>
+                  Gutschein {couponCode} eingelöst
+                </Typography>
+                <Button
+                  aria-label={`Gutschein ${couponCode} entfernen`}
+                  disabled={couponBusy}
+                  onClick={onRemoveCoupon}
+                  sx={{
+                    color: C.muted, fontFamily: FONT_BODY, fontWeight: 700, textTransform: 'none', whiteSpace: 'nowrap',
+                    '&:hover': { color: C.red, bgcolor: 'transparent' },
+                  }}
+                >
+                  Entfernen
+                </Button>
+              </Box>
+            ) : (
+              <Box
+                component="form"
+                onSubmit={(e: SyntheticEvent) => { void handleApplyCoupon(e) }}
+                noValidate
+                sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5 }}
+              >
+                <TextField
+                  label="Gutscheincode"
+                  value={couponInput}
+                  onChange={(e) => {
+                    setCouponInput(e.target.value)
+                    if (couponError) onClearCouponError()
+                  }}
+                  error={couponError !== null}
+                  helperText={couponError ?? undefined}
+                  size="small"
+                  fullWidth
+                  autoComplete="off"
+                  slotProps={{
+                    htmlInput: { maxLength: MAX_COUPON_LENGTH, autoCapitalize: 'characters', spellCheck: false },
+                    formHelperText: { role: 'alert' },
+                  }}
+                  sx={{
+                    '& .MuiInputLabel-root': { fontFamily: FONT_BODY, color: C.muted },
+                    '& .MuiInputLabel-root.Mui-focused': { color: C.ink },
+                    '& .MuiOutlinedInput-root': {
+                      fontFamily: FONT_BODY, color: C.ink, bgcolor: C.surface2, borderRadius: '8px',
+                      '& fieldset': { borderColor: C.border },
+                      '&:hover fieldset': { borderColor: 'rgba(255,255,255,0.22)' },
+                      '&.Mui-focused fieldset': { borderColor: C.red, borderWidth: '2px' },
+                    },
+                    '& .MuiFormHelperText-root': { fontFamily: FONT_BODY, color: C.error, mx: 0 },
+                  }}
+                />
+                <Button
+                  type="submit"
+                  disabled={couponBusy || couponInput.trim() === ''}
+                  sx={{
+                    bgcolor: C.red, color: '#fff', fontFamily: FONT_DISPLAY, fontWeight: 800, letterSpacing: '0.05em',
+                    textTransform: 'uppercase', px: 2.5, minHeight: 40, borderRadius: '8px', whiteSpace: 'nowrap',
+                    '&:hover': { bgcolor: '#c4000b' },
+                    '&.Mui-disabled': { bgcolor: C.surface2, color: C.muted },
+                  }}
+                >
+                  Einlösen
+                </Button>
+              </Box>
+            )}
+          </Box>
+
+          <Box sx={{ pt: 3, mt: 3, borderTop: `1px solid ${C.border}` }}>
+            {couponCode && discount > 0 && (
+              <>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', mb: 1 }}>
+                  <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.muted }}>Zwischensumme</Typography>
+                  <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.ink }}>
+                    {formatPrice(cart?.subtotal ?? 0)}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', mb: 2 }}>
+                  <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.success }}>
+                    Rabatt ({couponCode})
+                  </Typography>
+                  <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.success }}>
+                    −{formatPrice(discount)}
+                  </Typography>
+                </Box>
+              </>
+            )}
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.muted }}>Gesamtpreis</Typography>
+              <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: '1.8rem', color: C.red }}>
+                {formatPrice(cart?.totalPrice ?? 0)}
+              </Typography>
+            </Box>
           </Box>
         </>
       )}

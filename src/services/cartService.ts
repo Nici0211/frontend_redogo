@@ -17,7 +17,10 @@ export interface Cart {
   id: number | null
   userId: number
   items: CartItem[]
-  totalPrice: number
+  totalPrice: number // zu zahlender Betrag (nach Abzug des Gutscheins)
+  subtotal: number // Warenwert vor Gutschein
+  couponCode: string | null // US3: eingelöster Gutschein, sonst null
+  discountAmount: number // US3: Rabatt durch den Gutschein (0 ohne Gutschein)
 }
 
 export interface CartNotice {
@@ -27,6 +30,9 @@ export interface CartNotice {
 
 /** Entspricht MAX_QUANTITY_PER_ITEM im ShoppingCartService (Backend). */
 export const MAX_QUANTITY = 99
+
+/** Entspricht der Längenprüfung in ApplyCouponRequestDto (Backend). */
+export const MAX_COUPON_LENGTH = 40
 
 // Backend: GET/POST /api/users/{userId}/cart (POST an /items)
 const cartUrl = (userId: number) => `/api/users/${encodeURIComponent(String(userId))}/cart`
@@ -87,6 +93,24 @@ export async function updateCartItemQuantity(userId: number, cartItemId: number,
   return (await res.json()) as Cart
 }
 
+// US3: Gutscheincode einlösen (ersetzt einen bereits eingelösten Gutschein)
+export async function applyCouponCode(userId: number, code: string): Promise<Cart> {
+  const res = await fetch(`${cartUrl(userId)}/coupon`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  })
+  if (!res.ok) throw await toApiError(res)
+  return (await res.json()) as Cart
+}
+
+// US3: eingelösten Gutschein wieder entfernen
+export async function removeCouponCode(userId: number): Promise<Cart> {
+  const res = await fetch(`${cartUrl(userId)}/coupon`, { method: 'DELETE' })
+  if (!res.ok) throw await toApiError(res)
+  return (await res.json()) as Cart
+}
+
 export const cartItemCount = (cart: Cart | null) =>
   cart ? cart.items.reduce((sum, i) => sum + i.quantity, 0) : 0
 
@@ -96,6 +120,8 @@ export function useCart() {
   const [addingKey, setAddingKey] = useState<string | null>(null)
   const [updatingId, setUpdatingId] = useState<number | null>(null) // CartItem.id, das gerade geändert/entfernt wird
   const [notice, setNotice] = useState<CartNotice | null>(null)
+  const [couponBusy, setCouponBusy] = useState(false)
+  const [couponError, setCouponError] = useState<string | null>(null) // Fehlermeldung zum Gutscheincode (direkt am Eingabefeld)
 
   // bestehenden Warenkorb laden, damit die Anzeige auch nach einem Reload stimmt
   useEffect(() => {
@@ -177,7 +203,50 @@ export function useCart() {
     [userId, remove],
   )
 
+  // US3: Gutscheincode einlösen - Fehler (unbekannt, abgelaufen ...) erscheinen direkt am Eingabefeld
+  const applyCoupon = useCallback(
+    async (code: string): Promise<boolean> => {
+      setCouponBusy(true)
+      setCouponError(null)
+      try {
+        const updated = await applyCouponCode(userId, code.trim())
+        setCart(updated)
+        setNotice({ severity: 'success', message: `Gutschein ${updated.couponCode ?? code.trim()} wurde eingelöst.` })
+        return true
+      } catch (err) {
+        setCouponError(err instanceof CartApiError ? err.message : 'Server nicht erreichbar. Bitte versuche es später.')
+        return false
+      } finally {
+        setCouponBusy(false)
+      }
+    },
+    [userId],
+  )
+
+  // US3: Gutschein wieder entfernen
+  const removeCoupon = useCallback(async (): Promise<boolean> => {
+    setCouponBusy(true)
+    setCouponError(null)
+    try {
+      setCart(await removeCouponCode(userId))
+      setNotice({ severity: 'success', message: 'Der Gutschein wurde entfernt.' })
+      return true
+    } catch (err) {
+      setNotice({
+        severity: 'error',
+        message: err instanceof CartApiError ? err.message : 'Server nicht erreichbar. Bitte versuche es später.',
+      })
+      return false
+    } finally {
+      setCouponBusy(false)
+    }
+  }, [userId])
+
+  const clearCouponError = useCallback(() => setCouponError(null), [])
   const clearNotice = useCallback(() => setNotice(null), [])
 
-  return { loggedIn: userId !== null, cart, addingKey, updatingId, notice, clearNotice, add, remove, changeQuantity }
+  return {
+    loggedIn: userId !== null, cart, addingKey, updatingId, notice, clearNotice, add, remove, changeQuantity,
+    couponBusy, couponError, clearCouponError, applyCoupon, removeCoupon,
+  }
 }
