@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { Alert, Box, Typography, Button, Container, Grid, CircularProgress, IconButton, Snackbar } from '@mui/material'
+import { Alert, Box, Typography, Button, Container, Grid, CircularProgress, Snackbar } from '@mui/material'
 import { Link, useParams } from 'react-router-dom'
 import CartDrawer from '../components/CartDrawer'
+import QuantityStepper from '../components/QuantityStepper'
+import { CartIcon } from '../components/icons'
 import { formatPrice, useMenu } from '../services/menuService'
 import type { MenuEntry } from '../services/menuService'
 import { MAX_QUANTITY, cartItemCount, useCart } from '../services/cartService'
@@ -22,17 +24,6 @@ const C = {
 const FONT_DISPLAY = "'Barlow Condensed', sans-serif"
 const FONT_BODY = "'Nunito', sans-serif"
 
-function CartIcon({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M2 3h2.4l2.2 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L20 7H5.2"
-        stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="9" cy="19.5" r="1.6" fill="currentColor" />
-      <circle cx="17" cy="19.5" r="1.6" fill="currentColor" />
-    </svg>
-  )
-}
-
 type AddHandler = (type: CartItemType, entry: MenuEntry, quantity: number) => Promise<boolean>
 
 interface EntryCardProps {
@@ -49,13 +40,6 @@ function EntryCard({ entry: e, type, adding, busy, onAdd }: EntryCardProps) {
   async function handleAdd() {
     const ok = await onAdd(type, e, quantity)
     if (ok) setQuantity(1)
-  }
-
-  const stepperSx = {
-    color: C.ink, bgcolor: C.surface2, borderRadius: '8px', width: 36, height: 36,
-    fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: '1.3rem', lineHeight: 1,
-    '&:hover': { bgcolor: '#52525b' },
-    '&.Mui-disabled': { color: C.muted, opacity: 0.5 },
   }
 
   return (
@@ -89,30 +73,14 @@ function EntryCard({ entry: e, type, adding, busy, onAdd }: EntryCardProps) {
 
       {e.available ? (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }} role="group" aria-label={`Menge für ${e.name}`}>
-            <IconButton
-              aria-label="Menge verringern"
-              disabled={busy || quantity <= 1}
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              sx={stepperSx}
-            >
-              −
-            </IconButton>
-            <Typography
-              aria-live="polite"
-              sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: '1.2rem', color: C.ink, minWidth: 28, textAlign: 'center' }}
-            >
-              {quantity}
-            </Typography>
-            <IconButton
-              aria-label="Menge erhöhen"
-              disabled={busy || quantity >= MAX_QUANTITY}
-              onClick={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
-              sx={stepperSx}
-            >
-              +
-            </IconButton>
-          </Box>
+          <QuantityStepper
+            value={quantity}
+            label={`Menge für ${e.name}`}
+            disableDecrease={busy || quantity <= 1}
+            disableIncrease={busy || quantity >= MAX_QUANTITY}
+            onDecrease={() => setQuantity((q) => Math.max(1, q - 1))}
+            onIncrease={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
+          />
           <Button
             onClick={handleAdd}
             disabled={busy}
@@ -185,11 +153,18 @@ export default function Menu() {
   const {
     cart, addingKey, updatingId, notice, clearNotice, add, remove, changeQuantity,
     couponBusy, couponError, clearCouponError, applyCoupon, removeCoupon,
+    placing, orderError, clearOrderError, lastOrder, clearLastOrder, placeOrder,
   } = useCart()
   const [cartOpen, setCartOpen] = useState(false)
 
   const handleAdd: AddHandler = (type, entry, quantity) => add(type, entry.id, entry.name, quantity)
   const itemCount = cartItemCount(cart)
+
+  // Beim erneuten Öffnen die Bestätigung der letzten Bestellung ausblenden
+  const openCart = () => {
+    clearLastOrder()
+    setCartOpen(true)
+  }
 
   return (
     <Box component="main" sx={{ bgcolor: C.bg, minHeight: '100vh', py: { xs: 6, md: 10 }, pb: { xs: 14, md: 16 } }}>
@@ -266,32 +241,38 @@ export default function Menu() {
         )}
       </Container>
 
-      {/* Warenkorb-Zusammenfassung */}
+      {/* Warenkorb-Button: runder Button unten rechts mit Anzahl-Badge, öffnet den Warenkorb */}
       {cart && itemCount > 0 && (
-        <Box
-          role="status"
+        <Button
+          onClick={openCart}
+          aria-label={`Warenkorb ansehen, ${itemCount} Artikel, ${formatPrice(cart.totalPrice)}`}
+          title={`${itemCount} Artikel · ${formatPrice(cart.totalPrice)}`}
           sx={{
-            position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 10,
-            bgcolor: 'rgba(13,13,13,0.96)', backdropFilter: 'blur(14px)',
-            borderTop: '1px solid rgba(232,0,13,0.35)', py: 2, px: { xs: 3, md: 4 },
+            position: 'fixed', zIndex: 10,
+            right: { xs: 16, md: 32 }, bottom: 'max(20px, env(safe-area-inset-bottom))',
+            width: 64, height: 64, minWidth: 0, p: 0, borderRadius: '50%',
+            bgcolor: C.red, color: '#fff',
+            boxShadow: '0 8px 24px rgba(232,0,13,0.4), 0 2px 8px rgba(0,0,0,0.5)',
+            transition: 'transform 0.15s, background-color 0.15s',
+            '&:hover': { bgcolor: C.redDark, transform: 'scale(1.06)' },
+            '&:active': { transform: 'scale(0.96)' },
+            '&.Mui-focusVisible': { outline: '2px solid #fff', outlineOffset: 3 },
+            '@media (prefers-reduced-motion: reduce)': { transition: 'none', '&:hover': { transform: 'none' } },
           }}
         >
-          <Container maxWidth="lg" disableGutters sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
-            <Button
-              onClick={() => setCartOpen(true)}
-              aria-label="Warenkorb ansehen"
-              sx={{ display: 'flex', alignItems: 'center', gap: 1.5, color: C.ink, textTransform: 'none', px: 1, '&:hover': { bgcolor: 'rgba(255,255,255,0.05)' } }}
-            >
-              <CartIcon size={24} />
-              <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.ink }}>
-                {itemCount} Artikel
-              </Typography>
-            </Button>
-            <Typography sx={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: '1.5rem', color: C.red }}>
-              {formatPrice(cart.totalPrice)}
-            </Typography>
-          </Container>
-        </Box>
+          <CartIcon size={28} />
+          <Box
+            component="span"
+            sx={{
+              position: 'absolute', top: -4, right: -4, minWidth: 24, height: 24, px: 0.75,
+              bgcolor: '#fff', color: C.redDark, borderRadius: '999px', border: `2px solid ${C.bg}`,
+              fontFamily: FONT_BODY, fontWeight: 800, fontSize: '0.8rem', lineHeight: 1,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            }}
+          >
+            {itemCount > 99 ? '99+' : itemCount}
+          </Box>
+        </Button>
       )}
 
       <CartDrawer
@@ -306,6 +287,11 @@ export default function Menu() {
         onApplyCoupon={applyCoupon}
         onRemoveCoupon={() => { void removeCoupon() }}
         onClearCouponError={clearCouponError}
+        placing={placing}
+        orderError={orderError}
+        onClearOrderError={clearOrderError}
+        onPlaceOrder={placeOrder}
+        lastOrder={lastOrder}
       />
 
       <Snackbar

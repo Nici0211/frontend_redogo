@@ -23,6 +23,33 @@ export interface Cart {
   discountAmount: number // US3: Rabatt durch den Gutschein (0 ohne Gutschein)
 }
 
+// US5: aufgegebene Bestellung
+export interface OrderItem {
+  id: number
+  type: CartItemType
+  name: string
+  unitPrice: number
+  quantity: number
+  lineTotal: number
+}
+
+export type OrderStatus = 'RECEIVED' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED'
+
+export interface Order {
+  id: number
+  userId: number
+  restaurantId: number | null
+  restaurantName: string
+  status: OrderStatus
+  orderedAt: string
+  note: string | null
+  items: OrderItem[]
+  subtotal: number
+  couponCode: string | null
+  discountAmount: number
+  totalPrice: number
+}
+
 export interface CartNotice {
   severity: 'success' | 'error'
   message: string
@@ -33,6 +60,9 @@ export const MAX_QUANTITY = 99
 
 /** Entspricht der Längenprüfung in ApplyCouponRequestDto (Backend). */
 export const MAX_COUPON_LENGTH = 40
+
+/** Entspricht der Längenprüfung in PlaceOrderRequestDto (Backend). */
+export const MAX_ORDER_NOTE_LENGTH = 300
 
 // Backend: GET/POST /api/users/{userId}/cart (POST an /items)
 const cartUrl = (userId: number) => `/api/users/${encodeURIComponent(String(userId))}/cart`
@@ -111,6 +141,21 @@ export async function removeCouponCode(userId: number): Promise<Cart> {
   return (await res.json()) as Cart
 }
 
+// US5: Warenkorb bestellen. Backend: POST /api/users/{userId}/orders - der Warenkorb ist danach leer.
+export async function placeOrderRequest(userId: number, note: string): Promise<Order> {
+  const res = await fetch(`/api/users/${encodeURIComponent(String(userId))}/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ note: note.trim() === '' ? null : note.trim() }),
+  })
+  if (!res.ok) throw await toApiError(res)
+  return (await res.json()) as Order
+}
+
+const emptyCart = (userId: number): Cart => ({
+  id: null, userId, items: [], totalPrice: 0, subtotal: 0, couponCode: null, discountAmount: 0,
+})
+
 export const cartItemCount = (cart: Cart | null) =>
   cart ? cart.items.reduce((sum, i) => sum + i.quantity, 0) : 0
 
@@ -122,6 +167,9 @@ export function useCart() {
   const [notice, setNotice] = useState<CartNotice | null>(null)
   const [couponBusy, setCouponBusy] = useState(false)
   const [couponError, setCouponError] = useState<string | null>(null) // Fehlermeldung zum Gutscheincode (direkt am Eingabefeld)
+  const [placing, setPlacing] = useState(false) // US5: Bestellung wird gerade abgeschickt
+  const [orderError, setOrderError] = useState<string | null>(null) // US5: Fehlermeldung zur Bestellung (direkt im Warenkorb)
+  const [lastOrder, setLastOrder] = useState<Order | null>(null) // US5: zuletzt aufgegebene Bestellung (Bestätigung)
 
   // bestehenden Warenkorb laden, damit die Anzeige auch nach einem Reload stimmt
   useEffect(() => {
@@ -242,11 +290,35 @@ export function useCart() {
     }
   }, [userId])
 
+  // US5: Warenkorb bestellen - Fehler (z. B. Artikel nicht mehr verfügbar) erscheinen direkt im Warenkorb
+  const placeOrder = useCallback(
+    async (note: string): Promise<boolean> => {
+      setPlacing(true)
+      setOrderError(null)
+      try {
+        const order = await placeOrderRequest(userId, note)
+        setLastOrder(order)
+        setCart(emptyCart(userId))
+        return true
+      } catch (err) {
+        setOrderError(err instanceof CartApiError ? err.message : 'Server nicht erreichbar. Bitte versuche es später.')
+        return false
+      } finally {
+        setPlacing(false)
+      }
+    },
+    [userId],
+  )
+
+  const clearOrderError = useCallback(() => setOrderError(null), [])
+  const clearLastOrder = useCallback(() => setLastOrder(null), [])
+
   const clearCouponError = useCallback(() => setCouponError(null), [])
   const clearNotice = useCallback(() => setNotice(null), [])
 
   return {
     loggedIn: userId !== null, cart, addingKey, updatingId, notice, clearNotice, add, remove, changeQuantity,
     couponBusy, couponError, clearCouponError, applyCoupon, removeCoupon,
+    placing, orderError, clearOrderError, lastOrder, clearLastOrder, placeOrder,
   }
 }
