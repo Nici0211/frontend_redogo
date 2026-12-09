@@ -8,6 +8,7 @@ import MenuSelection from './pages/MenuSelection'
 import Menu from './pages/Menu'
 import AdminDishes from './pages/AdminDishes'
 import Account from './pages/Account'
+import Pickup from './pages/Pickup'
 
 export default function App() {
     return (
@@ -22,6 +23,7 @@ export default function App() {
                 <Route path="/locations/:id/menu" element={<Menu />} />
                 <Route path="/admin" element={<AdminDishes />} />
                 <Route path="/account" element={<Account />} />
+                <Route path="/cartdrawer" element={<Pickup />} />
             </Routes>
         </BrowserRouter>
     )

@@ -1,12 +1,55 @@
 import { useState } from 'react'
 import type { SyntheticEvent } from 'react'
-import { Alert, Box, Button, CircularProgress, Drawer, IconButton, TextField, Typography } from '@mui/material'
+import { Box, Button, Drawer, IconButton, TextField, Typography } from '@mui/material'
 import { Link } from 'react-router-dom'
 import { formatPrice } from '../services/menuService'
-import { MAX_COUPON_LENGTH, MAX_ORDER_NOTE_LENGTH, MAX_QUANTITY } from '../services/cartService'
+import { MAX_COUPON_LENGTH, MAX_QUANTITY } from '../services/cartService'
 import type { Cart, CartItem, Order } from '../services/cartService'
 import QuantityStepper from './QuantityStepper'
 import { ArrowLeftIcon, ArrowRightIcon, CartIcon, CheckCircleIcon, CloseIcon, TrashIcon } from './icons'
+
+const DELIVERY_SERVICES = [
+  {
+    id: 'lieferando',
+    name: 'Lieferando',
+    description: 'Österreichs größter Lieferdienst',
+    color: '#FF8000',
+    bgColor: 'rgba(255,128,0,0.10)',
+    borderColor: 'rgba(255,128,0,0.35)',
+    url: 'https://www.lieferando.at',
+    logo: '🛵',
+  },
+  {
+    id: 'wolt',
+    name: 'Wolt',
+    description: 'Schnelle Lieferung in deiner Stadt',
+    color: '#009DE0',
+    bgColor: 'rgba(0,157,224,0.10)',
+    borderColor: 'rgba(0,157,224,0.35)',
+    url: 'https://wolt.com/de/aut',
+    logo: '🚴',
+  },
+  {
+    id: 'mjam',
+    name: 'mjam',
+    description: 'Essen bestellen leicht gemacht',
+    color: '#E5004C',
+    bgColor: 'rgba(229,0,76,0.10)',
+    borderColor: 'rgba(229,0,76,0.35)',
+    url: 'https://www.mjam.net',
+    logo: '🍔',
+  },
+  {
+    id: 'foodora',
+    name: 'foodora',
+    description: 'Dein lokaler Lieferpartner',
+    color: '#D70F64',
+    bgColor: 'rgba(215,15,100,0.10)',
+    borderColor: 'rgba(215,15,100,0.35)',
+    url: 'https://www.foodora.at',
+    logo: '🏍️',
+  },
+] as const
 
 const C = {
   bg: '#18181b',
@@ -42,7 +85,7 @@ interface CartDrawerProps {
   lastOrder: Order | null // US5: gerade aufgegebene Bestellung -> Bestätigung statt Warenkorb
 }
 
-type Step = 'cart' | 'review'
+type Step = 'cart' | 'delivery'
 
 const primaryButtonSx = {
   bgcolor: C.red, color: '#fff', fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: '1.2rem',
@@ -105,14 +148,13 @@ function PriceSummary({ subtotal, discount, couponCode, total }: {
 export default function CartDrawer({
   open, onClose, cart, updatingId, onRemove, onChangeQuantity,
   couponBusy, couponError, onApplyCoupon, onRemoveCoupon, onClearCouponError,
-  placing, orderError, onClearOrderError, onPlaceOrder, lastOrder,
+  onClearOrderError, lastOrder,
 }: CartDrawerProps) {
   const items = cart?.items ?? []
   const itemCount = items.reduce((sum, i) => sum + i.quantity, 0)
   const busy = updatingId !== null
   const [couponInput, setCouponInput] = useState('')
   const [step, setStep] = useState<Step>('cart')
-  const [note, setNote] = useState('')
   const couponCode = cart?.couponCode ?? null
   const discount = cart?.discountAmount ?? 0
   const subtotal = cart?.subtotal ?? 0
@@ -125,22 +167,13 @@ export default function CartDrawer({
     if (await onApplyCoupon(code)) setCouponInput('')
   }
 
-  function goToReview() {
-    onClearOrderError()
-    setStep('review')
+  function goToDelivery() {
+    setStep('delivery')
   }
 
   function backToCart() {
     onClearOrderError()
     setStep('cart')
-  }
-
-  async function handlePlaceOrder() {
-    if (placing) return
-    if (await onPlaceOrder(note)) {
-      setNote('')
-      setStep('cart')
-    }
   }
 
   function handleClose() {
@@ -269,72 +302,84 @@ export default function CartDrawer({
     </>
   )
 
-  // ───────────── Bestellung prüfen ─────────────
-  const reviewView = (
+  // ───────────── Abholservice wählen ─────────────
+  const deliveryView = (
     <>
-      {header('Bestellung prüfen', backToCart)}
+      {header('Abholservice', backToCart)}
       <Box sx={{ flex: 1, overflowY: 'auto' }}>
-        <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, bgcolor: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', mb: 3 }}>
-          {items.map((item, index) => (
+        <Typography sx={{ fontFamily: FONT_BODY, color: C.muted, mb: 3, fontSize: '0.95rem' }}>
+          Wähle einen Abholservice, über den du bestellen möchtest.
+        </Typography>
+
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          {DELIVERY_SERVICES.map((service) => (
             <Box
-              key={item.id}
-              component="li"
+              key={service.id}
+              component="a"
+              href={service.url}
+              target="_blank"
+              rel="noopener noreferrer"
               sx={{
-                display: 'flex', justifyContent: 'space-between', gap: 2, px: 2, py: 1.5,
-                borderTop: index === 0 ? 'none' : `1px solid ${C.border}`,
+                display: 'flex', alignItems: 'center', gap: 2,
+                bgcolor: service.bgColor,
+                border: `1px solid ${service.borderColor}`,
+                borderRadius: '14px', p: 2,
+                textDecoration: 'none', cursor: 'pointer',
+                transition: 'transform 0.12s, box-shadow 0.12s',
+                '&:hover': {
+                  transform: 'translateY(-2px)',
+                  boxShadow: `0 6px 20px ${service.bgColor}`,
+                  border: `1px solid ${service.color}`,
+                },
               }}
             >
-              <Typography sx={{ fontFamily: FONT_BODY, color: C.ink }}>
-                <Box component="span" sx={{ fontWeight: 800 }}>{item.quantity}×</Box> {item.name}
-              </Typography>
-              <Typography sx={{ fontFamily: FONT_BODY, fontWeight: 700, color: C.muted, whiteSpace: 'nowrap' }}>
-                {formatPrice(item.lineTotal)}
-              </Typography>
+              <Box
+                sx={{
+                  width: 52, height: 52, borderRadius: '12px',
+                  bgcolor: service.bgColor,
+                  border: `1px solid ${service.borderColor}`,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontSize: '1.6rem', flexShrink: 0,
+                }}
+              >
+                {service.logo}
+              </Box>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography
+                  sx={{
+                    fontFamily: FONT_DISPLAY, fontWeight: 900, fontSize: '1.3rem',
+                    textTransform: 'uppercase', color: service.color, lineHeight: 1,
+                  }}
+                >
+                  {service.name}
+                </Typography>
+                <Typography sx={{ fontFamily: FONT_BODY, color: C.muted, fontSize: '0.85rem', mt: 0.3 }}>
+                  {service.description}
+                </Typography>
+              </Box>
+              <Box sx={{ color: service.color, display: 'flex', flexShrink: 0 }}>
+                <ArrowRightIcon />
+              </Box>
             </Box>
           ))}
         </Box>
 
-        <TextField
-          label="Anmerkung (optional)"
-          placeholder="z. B. ohne Zwiebeln"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          multiline
-          minRows={2}
-          maxRows={4}
-          fullWidth
-          disabled={placing}
-          helperText={`${note.length}/${MAX_ORDER_NOTE_LENGTH}`}
-          slotProps={{ htmlInput: { maxLength: MAX_ORDER_NOTE_LENGTH } }}
+        <Box
           sx={{
-            '& .MuiInputLabel-root': { fontFamily: FONT_BODY, color: C.muted },
-            '& .MuiInputLabel-root.Mui-focused': { color: C.ink },
-            '& .MuiOutlinedInput-root': {
-              fontFamily: FONT_BODY, color: C.ink, bgcolor: C.surface, borderRadius: '12px',
-              '& fieldset': { borderColor: C.border },
-              '&:hover fieldset': { borderColor: 'rgba(255,255,255,0.22)' },
-              '&.Mui-focused fieldset': { borderColor: C.red, borderWidth: '2px' },
-            },
-            '& .MuiFormHelperText-root': { fontFamily: FONT_BODY, color: C.muted, textAlign: 'right', mx: 0 },
+            mt: 3, p: 2,
+            bgcolor: 'rgba(255,255,255,0.03)',
+            border: `1px solid ${C.border}`,
+            borderRadius: '12px',
           }}
-        />
+        >
+          <Typography sx={{ fontFamily: FONT_BODY, color: C.muted, fontSize: '0.82rem', textAlign: 'center' }}>
+            Du wirst zum jeweiligen Service weitergeleitet, um deine Bestellung abzuschließen.
+          </Typography>
+        </Box>
       </Box>
 
       <Box sx={{ pt: 3, mt: 3, borderTop: `1px solid ${C.border}` }}>
-        {orderError && (
-          <Alert severity="error" variant="outlined" onClose={onClearOrderError} sx={{ mb: 2, fontFamily: FONT_BODY, color: C.error, borderColor: C.error }}>
-            {orderError}
-          </Alert>
-        )}
         <PriceSummary subtotal={subtotal} discount={discount} couponCode={couponCode} total={total} />
-        <Button
-          fullWidth
-          disabled={placing}
-          onClick={() => { void handlePlaceOrder() }}
-          sx={{ ...primaryButtonSx, mt: 3 }}
-        >
-          {placing ? <CircularProgress size={24} sx={{ color: 'inherit' }} aria-label="Bestellung wird gesendet" /> : 'Verbindlich bestellen'}
-        </Button>
       </Box>
     </>
   )
@@ -471,11 +516,11 @@ export default function CartDrawer({
         <Button
           fullWidth
           disabled={busy || couponBusy}
-          onClick={goToReview}
+          onClick={goToDelivery}
           endIcon={<ArrowRightIcon />}
           sx={{ ...primaryButtonSx, mt: 3 }}
         >
-          Jetzt bestellen
+          Abholservice wählen
         </Button>
       </Box>
     </>
@@ -501,8 +546,8 @@ export default function CartDrawer({
         ? confirmationView
         : items.length === 0
           ? emptyView
-          : step === 'review'
-            ? reviewView
+          : step === 'delivery'
+            ? deliveryView
             : cartView}
     </Drawer>
   )

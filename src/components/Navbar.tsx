@@ -6,9 +6,9 @@ import { clearUserId, clearUserName, clearUserRole, getUserName, isAdmin } from 
 
 const navLinks: { label: string; to?: string }[] = [
   { label: 'Speisekarte', to: '/menu' },
-  { label: 'Standorte', to: '/locations' },
+  { label: 'Standorte', to: '/locations'},
   { label: 'Liefern' },
-  { label: 'Abholen' },
+  { label: 'Abholen' , to: '/cartdrawer'},
   { label: 'Über uns' },
 ]
 
